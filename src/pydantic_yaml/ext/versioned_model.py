@@ -1,7 +1,7 @@
 from typing import Optional, Tuple, Type
 import warnings
 
-from pydantic import validator
+from pydantic import field_validator
 
 from pydantic_yaml.model import YamlModel
 from .semver import SemVer
@@ -84,7 +84,7 @@ class VersionedYamlModel(YamlModel):
             raise ValueError(f"Minimum version higher than maximum: {min_!r} > {max_!r}")
 
         # Check the default value of the "version" field
-        fld = cls.__fields__["version"]
+        fld = cls.model_fields["version"]
         d = fld.default
         if d is None:
             pass
@@ -98,7 +98,7 @@ class VersionedYamlModel(YamlModel):
         if not issubclass(fld.type_, SemVer):
             raise TypeError(f"Field type for `version` must be SemVer, got {fld.type_!r}")
 
-    @validator("version", always=True)
+    @field_validator("version")
     def _check_semver(cls, v):
         min_, max_ = _get_minmax_robust(cls)
         _chk_between(v, lo=min_, hi=max_)
