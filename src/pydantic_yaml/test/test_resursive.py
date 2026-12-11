@@ -15,7 +15,7 @@ class A(YamlModel):
     inner: Optional["A"]
 
 
-A.update_forward_refs()
+A.model_rebuild()
 
 
 def test_recursive_yaml():

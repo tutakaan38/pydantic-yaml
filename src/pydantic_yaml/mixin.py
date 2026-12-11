@@ -4,7 +4,7 @@ from typing_extensions import Literal
 import warnings
 from pathlib import Path
 from typing import (
-    TYPE_CHECKING,
+    Mapping, Dict, AbstractSet, TYPE_CHECKING,
     Any,
     Callable,
     ClassVar,
@@ -15,17 +15,15 @@ from typing import (
     cast,
     no_type_check,
 )
-from pydantic.parse import Protocol, load_file, load_str_bytes
-from pydantic.main import ROOT_KEY, BaseModel, ModelMetaclass, BaseConfig
-from pydantic.error_wrappers import ErrorWrapper, ValidationError
-from pydantic.types import StrBytes
+from pydantic.main import BaseModel
+from pydantic._internal._model_construction import ModelMetaclass
+from pydantic import RootModel, ValidationError
+from pydantic.deprecated.config import BaseConfig
+from pydantic.deprecated.parse import load_str_bytes, load_file, Protocol
 
 if TYPE_CHECKING:
-    from pydantic.typing import (
-        DictStrAny,
-        AbstractSetIntStr,
-        MappingIntStrAny,
-    )
+    MappingIntStrAny = Mapping[Union[int, str], Any]
+    AbstractSetIntStr = AbstractSet[Union[int, str]]
 
     Model = TypeVar("Model", bound="BaseModel")
 
@@ -90,15 +88,14 @@ class YamlModelMixin(metaclass=ModelMetaclass):
     """
 
     if TYPE_CHECKING:
-        __custom_root_type__: ClassVar[bool] = False
-        __config__: ClassVar[Type[BaseConfig]] = YamlModelMixinConfig  # type: ignore
+        __yaml_config__: ClassVar[Type[BaseConfig]] = YamlModelMixinConfig  # type: ignore
 
     @no_type_check
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
 
         # Set the config class
-        cfg: Type[YamlModelMixinConfig] = cls.__config__
+        cfg: Type[YamlModelMixinConfig] = getattr(cls, "__yaml_config__", YamlModelMixinConfig)
         if not issubclass(cfg, YamlModelMixinConfig):
 
             class T(cfg, YamlModelMixinConfig):
@@ -108,7 +105,7 @@ class YamlModelMixin(metaclass=ModelMetaclass):
             T.__name__ = cfg.__name__
             T.__qualname__ = cfg.__qualname__
 
-            cls.__config__ = T
+            cls.__yaml_config__ = T
 
     def yaml(
         self,
@@ -149,24 +146,22 @@ class YamlModelMixin(metaclass=ModelMetaclass):
         indent, encoding, kwargs
             Additional arguments for the dumper.
         """
-        data: "DictStrAny" = self.dict(  # type: ignore
+        data: "DictStrAny" = self.model_dump(  # type: ignore
             include=include,
             exclude=exclude,
             by_alias=by_alias,
-            skip_defaults=skip_defaults,
             exclude_unset=exclude_unset,
             exclude_defaults=exclude_defaults,
-            exclude_none=exclude_none,
-        )
+            exclude_none=exclude_none)
 
-        if self.__custom_root_type__:
-            data = data[ROOT_KEY]
+        if isinstance(self, RootModel):
+            data = data["__root__"]
             warnings.warn(
                 "Explicit custom root behavior not yet implemented for pydantic_yaml."
                 " This may not work as expected. If so, please create a GitHub issue:"
                 " https://github.com/NowanIlfideme/pydantic-yaml/issues/new"
             )
-        cfg = cast(YamlModelMixinConfig, self.__config__)
+        cfg = cast(YamlModelMixinConfig, getattr(self, "__yaml_config__", YamlModelMixinConfig))
         return cfg.yaml_dumps(
             data,
             sort_keys=sort_keys,
@@ -181,7 +176,7 @@ class YamlModelMixin(metaclass=ModelMetaclass):
     @classmethod
     def parse_raw(
         cls: Type["Model"],
-        b: StrBytes,
+        b: Union[str, bytes],
         *,
         content_type: str = "application/yaml",  # This is a reasonable default, right?
         encoding: str = "utf-8",
@@ -198,14 +193,14 @@ class YamlModelMixin(metaclass=ModelMetaclass):
         # even if JSON is passed. It will be slower, however.
         if is_yaml:
             try:
-                cfg = cast(YamlModelMixinConfig, cls.__config__)
+                cfg = cast(YamlModelMixinConfig, getattr(cls, "__yaml_config__", YamlModelMixinConfig))
                 obj = cfg.yaml_loads(b)
             except RecursionError as e:
                 raise ValueError("YAML files with recursive references are unsupported.") from e
             except ValidationError:
                 raise
             except Exception as e:
-                raise ValidationError([ErrorWrapper(e, loc=ROOT_KEY)], cls) from e
+                raise ValidationError.from_exception_data(cls.__name__, [{"type": "value_error", "loc": ("__root__",), "input": None, "ctx": {"error": e}}]) from e
         else:
             obj = load_str_bytes(
                 b,
@@ -213,13 +208,18 @@ class YamlModelMixin(metaclass=ModelMetaclass):
                 content_type=content_type,
                 encoding=encoding,
                 allow_pickle=allow_pickle,
-                json_loads=cls.__config__.json_loads,
+                json_loads=getattr(cls, "__yaml_config__", YamlModelMixinConfig).yaml_loads,
             )
-        res = cls.parse_obj(obj)  # type: ignore
+        res = cls.model_validate(obj)  # type: ignore
         return cast("Model", res)
+    
+    @classmethod
+    def model_validate_json(cls, json_data, *, strict=None, context=None):
+        return cls.parse_raw(json_data)
 
     @no_type_check
     @classmethod
+    # TODO(pydantic v2): BaseModel.parse_file is deprecated; load the file contents and call model_validate_json (JSON) or model_validate (other formats).
     def parse_file(
         cls: Type["Model"],
         path: Union[str, Path],
@@ -256,9 +256,9 @@ class YamlModelMixin(metaclass=ModelMetaclass):
                 content_type=content_type,
                 encoding=encoding,
                 allow_pickle=allow_pickle,
-                json_loads=cls.__config__.json_loads,
+                json_loads=getattr(cls, "__yaml_config__", YamlModelMixinConfig).yaml_loads,
             )
-            res = cls.parse_obj(obj)  # type: ignore
+            res = cls.model_validate(obj)  # type: ignore
             return cast("Model", res)
 
     @classmethod
@@ -269,6 +269,6 @@ class YamlModelMixin(metaclass=ModelMetaclass):
         """
         try:
             if issubclass(cls, BaseModel):
-                super().__try_update_forward_refs__(**localns)  # type: ignore
+                super().model_rebuild(raise_errors=False, _types_namespace=localns)  # type: ignore
         except AttributeError:
             pass

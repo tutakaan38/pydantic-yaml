@@ -65,9 +65,9 @@ class SemVer(YamlStr):  # want to inherit from VersionInfo, but metaclass confli
     def validate(cls, value: Union[str, "SemVer"]) -> "SemVer":
         vi = VersionInfo.parse(value)
         if not cls.allow_build and (vi.build is None):
-            raise errors.NotNoneError()
+            raise ValueError("value is not none")
         if not cls.allow_prerelease and (vi.prerelease is None):
-            raise errors.NotNoneError()
+            raise ValueError("value is not none")
         return cls(value)
 
     @property
