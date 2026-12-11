@@ -1,0 +1,84 @@
+name: Run Tests
+
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: "JSON array of Python versions to test (e.g., ['3.10', '3.14'])"
+        required: true
+        type: string
+      dependency-resolution:
+        description: "JSON array of uv resolution modes (out of ['lowest', 'lowest-direct' and 'highest'])"
+        required: true
+        type: string
+      dep-groups:
+        description: "JSON array of dependency groups to test"
+        required: true
+        type: string
+      fail-fast:
+        description: "Whether to fail fast on first test failure"
+        required: false
+        type: boolean
+        default: false
+      windows-python-version:
+        description: "Python version for a single extra Windows job (highest resolution, all groups); empty to skip it"
+        required: false
+        type: string
+        default: "3.14"
+
+env:
+  gha-uv-version: "0.11.23"
+
+jobs:
+  test:
+    # Explicit name, matching the auto-generated one for the Linux jobs:
+    # the "Protect main branch" ruleset requires "Unit Tests / Testing (3.14, --only-dev, highest)" by name.
+    name: "Testing (${{ matrix.python-version }}, ${{ matrix.dep-groups }}, ${{ matrix.dependency-resolution }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})"
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash # also on Windows (Git Bash), so steps behave the same everywhere
+    strategy:
+      fail-fast: ${{ inputs.fail-fast }}
+      matrix:
+        os: ["ubuntu-latest"]
+        python-version: ${{ fromJson(inputs.python-versions) }}
+        dep-groups: ${{ fromJson(inputs.dep-groups) }}
+        dependency-resolution: ${{ fromJson(inputs.dependency-resolution) }}
+        # One extra Windows job instead of a second full matrix (see #357).
+        # `include` can't be made conditional directly, so build it from the input.
+        include: ${{ fromJson(inputs.windows-python-version != '' && format('[{{"os":"windows-latest","python-version":"{0}","dep-groups":"--all-groups","dependency-resolution":"highest"}}]', inputs.windows-python-version) || '[]') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: "Install uv and python ${{ matrix.python-version }}"
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+          version: ${{ env.gha-uv-version }}
+
+      - name: "Sync dependencies (${{ matrix.dependency-resolution }})"
+        run: |
+          uv sync ${{ matrix.dep-groups }} --resolution ${{ matrix.dependency-resolution }}
+
+      - name: Lint with ruff
+        run: |
+          uv run ruff check .
+      - name: Test with pytest
+        run: |
+          uv run pytest
+      - name: Type check with mypy
+        run: |
+          uv run mypy -p pydantic_yaml
+      - name: Type check with pyrefly
+        run: |
+          uv run pyrefly check .
+      - name: Type check with ty
+        run: |
+          uv run ty check .
+      - name: Build docs with mkdocs
+        run: |
+          uv run mkdocs build --strict
