@@ -39,7 +39,7 @@ def test_file_io(tmpdir: str):
         with (base_dir / "mdl.yaml").open(mode="w") as f:
             f.write(m.yaml())
         with (base_dir / "mdl.json").open(mode="w") as f:
-            f.write(m.json())
+            f.write(m.model_dump_json())
         assert M.parse_file(base_dir / "mdl.yaml") == m
         assert M.parse_file(base_dir / "mdl.json") == m
         assert M.parse_file(base_dir / "mdl.yaml", content_type=None) == m

@@ -3,7 +3,7 @@
 from typing import Type
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, BaseModel, Field
 
 from pydantic_yaml import YamlModel
 
@@ -29,8 +29,7 @@ class UsesRefs(YamlModel):
     bill_to: _Name = Field(alias="bill-to")
     ship_to: _Name = Field(alias="ship-to")
 
-    class Config:
-        allow_population_by_field_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 @pytest.mark.parametrize(
