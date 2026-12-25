@@ -1,7 +1,7 @@
 """Tests for SecretStr, SecretBytes."""
 
 import pytest
-from pydantic import SecretBytes, SecretStr
+from pydantic import ConfigDict, SecretBytes, SecretStr
 
 from pydantic_yaml import YamlModel
 
@@ -39,11 +39,10 @@ class SecretTstModelDumpable(SecretTstModel):
     TODO: Support YAML encoders? Or just use the JSON encoders instead?
     """
 
-    class Config:
-        json_encoders = {
-            SecretStr: lambda v: v.get_secret_value() if v else None,
-            SecretBytes: lambda v: v.get_secret_value() if v else None,
-        }
+    model_config = ConfigDict(json_encoders={
+        SecretStr: lambda v: v.get_secret_value() if v else None,
+        SecretBytes: lambda v: v.get_secret_value() if v else None,
+    })
 
 
 @pytest.mark.xfail(reason="YAML/JSON encoder support doesn't exist yet.")

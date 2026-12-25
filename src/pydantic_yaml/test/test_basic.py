@@ -20,7 +20,7 @@ def test_simple():
 
     m1 = MyModel(x=2, e="b")
     yml = m1.yaml()
-    jsn = m1.json()
+    jsn = m1.model_dump_json()
 
     # This automatically assumes YAML
     m2 = MyModel.parse_raw(yml)
